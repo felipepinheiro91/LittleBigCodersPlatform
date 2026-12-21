@@ -37,3 +37,10 @@ linha de cadastro. Antes de liberar em produção, confirme HTTPS e limitação 
 taxa no proxy para tráfego público: o limite da aplicação é por origem observada
 no backend e por processo (cache local). Não registre corpos de requisições
 dos endpoints de entrada, cadastro ou vínculo. As migrações adicionam a tabela dos códigos e um campo opcional no aluno; não emitem códigos e não alteram conteúdo. No rollback do aplicativo, preserve as duas migrações para não perder vínculos já feitos.
+
+### Emissão pelo painel da plataforma
+
+Em **Cadastros → Códigos dos livros**, selecione o livro ativo, a quantidade
+(de 1 a 100) e a validade. O sistema gera um código por exemplar. Baixe o
+CSV privado assim que os códigos aparecerem; a plataforma não guarda os códigos
+em texto nem permite consultar o lote emitido depois que a tela é fechada.

@@ -1,3 +1,5 @@
+from django.urls import path
+from .admin_book_codes import AdminBookCodesView
 from rest_framework.routers import DefaultRouter
 from .admin_api import (
     BookAdminViewSet, ChapterAdminViewSet, ClassAdminViewSet, MaterialAdminViewSet,
@@ -17,4 +19,4 @@ for prefix, view in [
 ]:
     router.register(prefix, view, basename=f'admin-{prefix}')
 
-urlpatterns = router.urls
+urlpatterns = [path('printed-book-codes/', AdminBookCodesView.as_view(), name='admin-printed-book-codes'), *router.urls]
