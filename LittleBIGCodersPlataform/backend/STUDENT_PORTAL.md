@@ -1,13 +1,18 @@
 # Portal do aluno
 
 - Entrada: `/aluno` no mesmo host da plataforma, sem mudança de DNS.
-- Código inédito e válido: o aluno informa nome, série e escola; a última opção,
-  **Outro**, usa o cadastro avulso existente (sem escola ou matrícula automática).
-- Código vinculado: entra direto na conta. A expiração do acesso ao conteúdo do
-  primeiro livro não expira o login. Desativar o código ou o acesso vinculado impede
-  novos logins com aquele código; sessões já emitidas obedecem à validade da sessão.
-- No painel, **Adicionar um novo livro** vincula o código inédito à conta atual
-  sem mudar o cadastro ou o histórico. Não há mesclagem automática de contas.
+- Primeiro informe o código, depois o e-mail. Não são enviados links nem mensagens.
+- Para uma conta nova, o aluno registra nome, série e escola. A última opção,
+  **Outro**, usa o cadastro avulso (sem escola ou matrícula automática).
+- Para um código que já pertence à conta, informe o e-mail cadastrado e o painel
+  abre sem senha. O código antigo continua servindo para entrar após a validade
+  do conteúdo. Desativar o código ou o acesso impede novos logins por ele.
+- Para unir um código novo a uma conta existente fora da sessão, informe um
+  código anterior dessa mesma conta. O e-mail identifica a conta, mas sozinho
+  não autentica. Não se mesclam cadastros distintos nem se transferem livros.
+- Para um aluno já logado, **Adicionar um novo livro** só pede o código novo.
+- O e-mail do portal é um identificador não verificado, separado do endereço
+  de conta usado por outros logins. Não serve para recuperação de senha.
 - Login por senha de professores, administração e usuários legados permanece
   disponível. Códigos antigos de `BookAccess` nunca viram credenciais por migração.
 
@@ -31,7 +36,4 @@ O admin Django lista os lotes por livro e permite revogar códigos individuais p
 linha de cadastro. Antes de liberar em produção, confirme HTTPS e limitação de
 taxa no proxy para tráfego público: o limite da aplicação é por origem observada
 no backend e por processo (cache local). Não registre corpos de requisições
-dos endpoints de entrada, cadastro ou vínculo. A migração cria apenas a nova
-tabela; não emite códigos, não muda contas e não mexe em conteúdo. Se precisar
-voltar o aplicativo após emissão, preserve a tabela (reverter a migration apaga
-os registros dos códigos emitidos).
+dos endpoints de entrada, cadastro ou vínculo. As migrações adicionam a tabela dos códigos e um campo opcional no aluno; não emitem códigos e não alteram conteúdo. No rollback do aplicativo, preserve as duas migrações para não perder vínculos já feitos.

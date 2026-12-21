@@ -4,11 +4,12 @@ import re
 import secrets
 
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.utils.cache import add_never_cache_headers
 from rest_framework import permissions, serializers
 from rest_framework.exceptions import PermissionDenied, ValidationError
+from django.db.models import Q
 from rest_framework.response import Response
 from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.views import APIView
@@ -50,7 +51,15 @@ class CodeInput(serializers.Serializer):
     code = serializers.CharField(max_length=80)
 
 
-class ActivationInput(CodeInput):
+class IdentifyInput(CodeInput):
+    email = serializers.EmailField(max_length=254)
+    previous_code = serializers.CharField(max_length=80, required=False)
+
+    def validate_email(self, value):
+        return value.strip().lower()
+
+
+class ActivationInput(IdentifyInput):
     name = serializers.CharField(label='Nome', max_length=255)
     grade = serializers.CharField(label='Série', max_length=30)
     school_id = serializers.IntegerField(label='Escola', min_value=1, allow_null=True)
@@ -110,34 +119,94 @@ class PublicPortalView(PortalView):
     permission_classes = [permissions.AllowAny]
 
 
+def validate_portal_code(credential):
+    if credential.claimed_at:
+        if not credential.access_id or not credential.access.active:
+            raise ValidationError({'detail': UNAVAILABLE})
+    else:
+        require_claimable(credential)
+    return credential
+
+
+def matching_student(email):
+    matches = list(Student.objects.filter(
+        Q(portal_email__iexact=email) | Q(portal_email__isnull=True, user__email__iexact=email),
+    ).order_by('pk')[:2])
+    if len(matches) > 1:
+        raise ValidationError({'detail': 'Não foi possível identificar a conta. Procure o suporte.'})
+    return matches[0] if matches else None
+
+
+def store_email(student, email):
+    try:
+        with transaction.atomic():
+            student.portal_email = email
+            student.save(update_fields=['portal_email'])
+    except (IntegrityError, DjangoValidationError) as exc:
+        raise ValidationError({'detail': 'Não foi possível vincular o e-mail. Confira o endereço ou procure o suporte.'}) from exc
+
+
 class StudentCodeLoginView(PublicPortalView):
     def post(self, request):
         form = CodeInput(data=request.data)
         form.is_valid(raise_exception=True)
-        credential = get_code(form.validated_data['code'])
+        validate_portal_code(get_code(form.validated_data['code']))
+        return Response({'next': 'email'})
+
+
+class StudentIdentifyView(PublicPortalView):
+    @transaction.atomic
+    def post(self, request):
+        form = IdentifyInput(data=request.data)
+        form.is_valid(raise_exception=True)
+        values = form.validated_data
+        email = values['email']
+        credential = validate_portal_code(get_code(values['code'], locked=True))
+        existing = matching_student(email)
+
         if credential.claimed_at:
-            # A previously claimed code may authenticate after the book expires.
-            # Actual content access continues to obey BookAccess dates and status.
-            if not credential.access_id or not credential.access.active:
+            student = Student.objects.select_for_update().get(pk=credential.access.student_id)
+            if not can_use_student_account(student.user):
                 raise ValidationError({'detail': UNAVAILABLE})
-            return session(credential.access.student.user)
-        require_claimable(credential)
-        schools = School.objects.exclude(name__iexact='avulso').order_by('name', 'id').values('id', 'name', 'city', 'state')
-        return Response({'activation_required': True, 'schools': list(schools)})
+            account_email = student.portal_email or student.user.email
+            if (account_email and account_email.lower() != email) or (existing and existing.pk != student.pk):
+                raise ValidationError({'detail': 'Use o e-mail cadastrado para este código.'})
+            if not account_email:
+                store_email(student, email)
+            return session(student.user)
+
+        if not existing:
+            schools = School.objects.exclude(name__iexact='avulso').order_by('name', 'id').values('id', 'name', 'city', 'state')
+            return Response({'activation_required': True, 'schools': list(schools)})
+        if not values.get('previous_code'):
+            return Response({'previous_code_required': True})
+        previous = validate_portal_code(get_code(values['previous_code']))
+        if (not previous.claimed_at or previous.access.student_id != existing.pk
+                or not can_use_student_account(existing.user)):
+            raise ValidationError({'detail': 'Informe um código anterior que já pertença a esta conta.'})
+        claim(credential, existing)
+        return session(existing.user)
 
 
 class StudentCodeActivateView(PublicPortalView):
-    @transaction.atomic
     def post(self, request):
         form = ActivationInput(data=request.data)
         form.is_valid(raise_exception=True)
         values = form.validated_data
+        try:
+            with transaction.atomic():
+                return self.create_student(values)
+        except (IntegrityError, DjangoValidationError) as exc:
+            raise ValidationError({'detail': 'Não foi possível concluir o cadastro. Confira seus dados e tente novamente.'}) from exc
+
+    def create_student(self, values):
         credential = get_code(values['code'], locked=True)
         require_claimable(credential)
-        school_id = values['school_id']
+        if matching_student(values['email']):
+            raise ValidationError({'detail': 'Este e-mail já tem conta. Volte e informe um código anterior para vincular o livro.'})
         school = None
-        if school_id is not None:
-            school = School.objects.exclude(name__iexact='avulso').filter(pk=school_id).first()
+        if values['school_id'] is not None:
+            school = School.objects.exclude(name__iexact='avulso').filter(pk=values['school_id']).first()
             if school is None:
                 raise ValidationError({'detail': 'Selecione uma escola cadastrada ou Outro.'})
         identifier = f'aluno-{secrets.token_hex(20)}'
@@ -145,11 +214,8 @@ class StudentCodeActivateView(PublicPortalView):
                     name=values['name'], role=User.Role.STUDENT)
         user.set_unusable_password()
         user.save(force_insert=True)
-        try:
-            student = Student.objects.create(user=user, school=school, grade=values['grade'],
-                                             is_individual_customer=school is None)
-        except DjangoValidationError as exc:
-            raise ValidationError({'detail': 'Confira os dados do aluno.'}) from exc
+        student = Student.objects.create(user=user, school=school, grade=values['grade'],
+                                         portal_email=values['email'], is_individual_customer=school is None)
         claim(credential, student)
         return session(user)
 

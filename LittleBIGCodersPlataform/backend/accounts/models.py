@@ -38,6 +38,10 @@ class Student(models.Model):
     school = models.ForeignKey(School, on_delete=models.SET_NULL, null=True, blank=True)
     grade = models.CharField(max_length=30, blank=True)
     is_individual_customer = models.BooleanField(default=False)
+    portal_email = models.EmailField(null=True, blank=True, unique=True)
+
+    def clean_portal_email(self):
+        self.portal_email = self.portal_email.strip().lower() if self.portal_email else None
     created_at = models.DateTimeField(auto_now_add=True)
 
     def clean(self):
@@ -49,6 +53,7 @@ class Student(models.Model):
             raise ValidationError({'school': 'Existem matrículas vinculadas a outra escola.'})
 
     def save(self, *args, **kwargs):
+        self.clean_portal_email()
         self.full_clean()
         return super().save(*args, **kwargs)
 
