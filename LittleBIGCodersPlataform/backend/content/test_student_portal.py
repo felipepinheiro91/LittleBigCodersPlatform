@@ -138,3 +138,13 @@ class StudentPortalTests(APITestCase):
         self.assertEqual(result.status_code, 200)
         self.authenticate(result.data)
         self.assertEqual(self.client.get('/api/me/').data['role'], 'student')
+
+    def test_grade_must_be_between_first_and_ninth_year(self):
+        payload = {'email': 'serie@example.test', 'name': 'Aluno', 'school_id': None}
+        for grade in ('0º ano', '10º ano', 'Outro', ''):
+            self.assertEqual(self.post('ativar', **payload, grade=grade).status_code, 400)
+        self.assertFalse(Student.objects.exists())
+        self.assertEqual(self.post('ativar', **payload, grade='9º ano').status_code, 200)
+        other = payload | {'email': 'serie2@example.test'}
+        self.assertEqual(self.post('ativar', self.second_code, **other, grade='1º ano').status_code, 200)
+        self.assertEqual(set(Student.objects.values_list('grade', flat=True)), {'1º ano', '9º ano'})

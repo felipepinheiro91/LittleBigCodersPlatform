@@ -61,7 +61,10 @@ class IdentifyInput(CodeInput):
 
 class ActivationInput(IdentifyInput):
     name = serializers.CharField(label='Nome', max_length=255)
-    grade = serializers.CharField(label='Série', max_length=30)
+    grade = serializers.ChoiceField(
+        label='Série', choices=[f'{year}º ano' for year in range(1, 10)],
+        error_messages={'invalid_choice': 'Selecione uma série do 1º ao 9º ano.'},
+    )
     school_id = serializers.IntegerField(label='Escola', min_value=1, allow_null=True)
 
 

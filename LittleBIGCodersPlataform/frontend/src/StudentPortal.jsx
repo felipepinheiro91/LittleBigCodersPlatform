@@ -65,7 +65,10 @@ export function StudentPortal({ api, onLogin }) {
           {step === "previous" && <Field key="previous" label="Código de um livro anterior" {...codeOptions} value={previousCode} onChange={e => setPreviousCode(e.target.value)} />}
           {step === "profile" && <>
             <Field label="Nome do aluno" required maxLength={255} autoComplete="name" value={name} onChange={e => setName(e.target.value)} />
-            <Field label="Série" required maxLength={30} placeholder="Ex.: 5º ano" value={grade} onChange={e => setGrade(e.target.value)} />
+            <Field label="Série"><select required className="student-school-select" value={grade} onChange={e => setGrade(e.target.value)}>
+              <option value="" disabled>Selecione a série</option>
+              {Array.from({ length: 9 }, (_, index) => `${index + 1}º ano`).map(year => <option key={year} value={year}>{year}</option>)}
+            </select></Field>
             <Field label="Escola"><select required className="student-school-select" value={school} onChange={e => setSchool(e.target.value)}>
               <option value="" disabled>Selecione sua escola</option>
               {schools.map(item => <option key={item.id} value={item.id}>{item.name}{item.city ? ` · ${item.city}` : ""}{item.state ? `/${item.state}` : ""}</option>)}
