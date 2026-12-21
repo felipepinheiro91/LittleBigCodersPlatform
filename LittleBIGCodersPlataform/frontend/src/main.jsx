@@ -5,7 +5,7 @@ import App from "./App";
 import "./styles.css";
 
 const platformHost = "plataforma.littlebigcoders.com.br";
-if (window.location.hostname === platformHost && ["", "#/"].includes(window.location.hash)) {
+if (window.location.hostname === platformHost && window.location.pathname === "/" && ["", "#/"].includes(window.location.hash)) {
   window.history.replaceState(null, "", window.location.pathname + window.location.search + "#login");
 } else if (window.location.hostname === "www.littlebigcoders.com.br" && window.location.hash === "#login") {
   window.location.replace(`https://${platformHost}/#login`);

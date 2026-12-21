@@ -88,3 +88,22 @@ class DidacticSequence(models.Model):
     contents = models.TextField(blank=True)
     activities = models.JSONField(default=list)
     updated_at = models.DateTimeField(auto_now=True)
+
+
+class PrintedBookCode(models.Model):
+    """A high-entropy, privately printed credential, stored only as a digest."""
+
+    digest = models.CharField(max_length=64, unique=True, editable=False)
+    book = models.ForeignKey(Book, on_delete=models.PROTECT, related_name='printed_codes')
+    valid_from = models.DateField()
+    valid_until = models.DateField()
+    active = models.BooleanField(default=True)
+    claimed_at = models.DateTimeField(null=True, blank=True, editable=False)
+    access = models.OneToOneField(BookAccess, null=True, blank=True, editable=False,
+                                 on_delete=models.SET_NULL, related_name='printed_code')
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(valid_until__gte=models.F('valid_from')),
+                                   name='printed_code_valid_dates'),
+        ]

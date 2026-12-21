@@ -73,7 +73,16 @@ export function createApi({ storage = window.sessionStorage, fetcher = fetch, on
     save(data);
     try { return await request("me/"); } catch (error) { logout(); throw error; }
   }
-  return { request, signIn, logout, hasSession: () => Boolean(tokens?.refresh) };
+  async function studentCode(path, body) {
+    const { response, data } = await send(path, { method: "POST", body });
+    if (!response.ok) throw new Error(describeError(data));
+    if (data.activation_required) return data;
+    if (!data.access || !data.refresh) throw new Error("Não foi possível iniciar a sessão.");
+    logout();
+    save(data);
+    try { return { profile: await request("me/") }; } catch (error) { logout(); throw error; }
+  }
+  return { request, signIn, studentCode, logout, hasSession: () => Boolean(tokens?.refresh) };
 }
 
 export function endpoint(path, filters = {}) {
