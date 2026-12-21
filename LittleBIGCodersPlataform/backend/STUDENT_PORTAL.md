@@ -35,3 +35,24 @@ dos endpoints de entrada, cadastro ou vínculo. A migração cria apenas a nova
 tabela; não emite códigos, não muda contas e não mexe em conteúdo. Se precisar
 voltar o aplicativo após emissão, preserve a tabela (reverter a migration apaga
 os registros dos códigos emitidos).
+
+## Entrada por e-mail (sem senha)
+
+Com o modo de e-mail ativo, `/aluno` pede só o e-mail. O link de 15 minutos
+confirma a posse da caixa de entrada. Um aluno já cadastrado vai direto ao seu
+painel; no primeiro acesso, vem o formulário e o código do primeiro livro.
+O painel continua sendo o lugar para adicionar outros livros. Não se mesclam
+duas contas existentes. Alunos do piloto que entravam só por código podem
+associar um e-mail confirmado usando o código anterior no primeiro cadastro,
+sem perder o histórico.
+
+Ativação operacional: depois de aplicar a migração, configure **somente nos
+segredos do serviço** `STUDENT_EMAIL_LOGIN_ENABLED=1`,
+`STUDENT_PORTAL_URL=https://plataforma.littlebigcoders.com.br/aluno`,
+`EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` e
+`DEFAULT_FROM_EMAIL`. A porta 465 usa TLS implícito; outras portas usam STARTTLS.
+Valide na VPS com uma caixa controlada antes de anunciar o fluxo. Não registre
+corpos de requisição ou links de entrada. Configure proteção de taxa no proxy e
+execute periodicamente `python manage.py prune_student_email_challenges` para
+não reter endereços de tentativas antigas. Desligar a opção volta ao portal
+por código sem tocar nas contas, livros ou histórico.

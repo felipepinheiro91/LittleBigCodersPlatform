@@ -51,3 +51,21 @@ STORAGES = {
     'staticfiles': {'BACKEND': 'whitenoise.storage.CompressedManifestStaticFilesStorage'},
     'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
 }
+
+
+STUDENT_EMAIL_LOGIN_ENABLED = os.environ.get('STUDENT_EMAIL_LOGIN_ENABLED') == '1'
+if STUDENT_EMAIL_LOGIN_ENABLED:
+    from urllib.parse import urlsplit
+
+    STUDENT_PORTAL_URL = required_env('STUDENT_PORTAL_URL')
+    parsed = urlsplit(STUDENT_PORTAL_URL)
+    if parsed.scheme != 'https' or parsed.hostname not in ALLOWED_HOSTS or parsed.path != '/aluno' or parsed.query or parsed.fragment or parsed.username:
+        raise ImproperlyConfigured('STUDENT_PORTAL_URL deve ser a URL HTTPS /aluno da plataforma.')
+    EMAIL_HOST = required_env('EMAIL_HOST')
+    EMAIL_PORT = int(os.environ.get('EMAIL_PORT', '587'))
+    EMAIL_HOST_USER = required_env('EMAIL_HOST_USER')
+    EMAIL_HOST_PASSWORD = required_env('EMAIL_HOST_PASSWORD')
+    DEFAULT_FROM_EMAIL = required_env('DEFAULT_FROM_EMAIL')
+    EMAIL_USE_SSL = EMAIL_PORT == 465
+    EMAIL_USE_TLS = not EMAIL_USE_SSL
+    EMAIL_TIMEOUT = 8

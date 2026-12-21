@@ -1,10 +1,10 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Box, Button, Flex, Heading, Stack, Text } from "@chakra-ui/react";
 import { Field, PageTitle, useApi } from "./ui";
 
 const codeOptions = { required: true, maxLength: 80, autoComplete: "off", spellCheck: false, autoCapitalize: "characters", placeholder: "Código impresso no livro" };
 
-export function StudentPortal({ api, onLogin }) {
+function CodePortal({ api, onLogin }) {
   const [code, setCode] = useState("");
   const [schools, setSchools] = useState(null);
   const [name, setName] = useState("");
@@ -62,6 +62,109 @@ export function StudentPortal({ api, onLogin }) {
         ? <Text fontSize="sm" bg="purple.50" p="4" borderRadius="lg"><strong>Já tem uma conta e comprou outro livro?</strong> Entre com o código do livro anterior e escolha <strong>Adicionar um novo livro</strong> no painel. Assim, seus livros ficam na mesma conta.</Text>
         : <Button variant="ghost" disabled={loading} onClick={backToCode} alignSelf="start">Voltar ao código</Button>}
       {schools === null && <Button asChild variant="ghost" alignSelf="start"><a href="/#login">Acesso de professores e administração</a></Button>}
+    </Stack>
+  </Flex>;
+}
+
+
+export function StudentPortal({ api, onLogin }) {
+  const [mode, setMode] = useState(null);
+  const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
+  const [initialToken, setInitialToken] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get("confirmar"));
+  useEffect(() => {
+    const captureLink = () => {
+      const incoming = new URLSearchParams(window.location.hash.slice(1)).get("confirmar");
+      if (incoming) setInitialToken(incoming);
+    };
+    window.addEventListener("hashchange", captureLink);
+    return () => window.removeEventListener("hashchange", captureLink);
+  }, []);
+  useEffect(() => {
+    if (initialToken && window.location.hash.startsWith("#confirmar=")) {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
+    const controller = new AbortController();
+    setError("");
+    api.request("aluno/modo/", { signal: controller.signal }).then(
+      data => { if (!controller.signal.aborted) setMode(data.mode); },
+      () => { if (!controller.signal.aborted) setError("Não foi possível abrir o portal. Tente novamente."); },
+    );
+    return () => controller.abort();
+  }, [api, revision, initialToken]);
+  if (error) return <Stack p="8"><Text role="alert">{error}</Text><Button onClick={() => setRevision(n => n + 1)}>Tentar novamente</Button></Stack>;
+  if (!mode) return <Text role="status" p="8">Abrindo o portal do aluno…</Text>;
+  return mode === "email" ? <EmailPortal api={api} onLogin={onLogin} key={initialToken ?? "email"} initialToken={initialToken} />
+                          : <CodePortal api={api} onLogin={onLogin} />;
+}
+
+function EmailPortal({ api, onLogin, initialToken }) {
+  const [email, setEmail] = useState("");
+  const [token, setToken] = useState(initialToken ?? "");
+  const [registration, setRegistration] = useState(null);
+  const [code, setCode] = useState("");
+  const [name, setName] = useState("");
+  const [grade, setGrade] = useState("");
+  const [school, setSchool] = useState("");
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  async function submit(event) {
+    event.preventDefault();
+    if (loading) return;
+    setLoading(true); setError(""); setMessage("");
+    try {
+      if (registration) {
+        const result = await api.studentCode("aluno/email/cadastrar/", {
+          token: registration.registration_token, code, name: name.trim(),
+          grade: grade.trim(), school_id: school === "other" ? null : Number(school),
+        });
+        onLogin(result.profile);
+      } else if (token) {
+        const result = await api.studentCode("aluno/email/confirmar/", { token });
+        if (result.activation_required) { setToken(""); setRegistration(result); }
+        else onLogin(result.profile);
+      } else {
+        const result = await api.studentCode("aluno/email/enviar/", { email: email.trim() });
+        setMessage(result.detail);
+      }
+    } catch (reason) {
+      setError(reason.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const title = registration ? "Seu primeiro acesso" : token ? "Confirme sua entrada" : "Portal do aluno";
+  return <Flex minH="100vh" className="login-page" align="center" justify="center" p="5">
+    <Stack as="main" w="full" maxW="540px" bg="white" borderRadius="28px" p={{ base: "6", md: "10" }} gap="5" boxShadow="0 28px 80px #33208025">
+      <Box className="login-brand"><img src="/landing/logo.webp" alt="Little BIG Coders" /></Box>
+      <Heading as="h1" size="2xl">{title}</Heading>
+      <Text color="gray.700">{registration ? "Preencha seus dados e informe o código do livro." : token ? "Continue para entrar ou completar seu cadastro." : "Informe seu e-mail para receber um link de acesso. Não precisa de senha."}</Text>
+      <Box as="form" onSubmit={submit}>
+        <Stack gap="4">
+          {registration ? <>
+            <Field label="Nome do aluno" required maxLength={255} autoComplete="name" value={name} onChange={e => setName(e.target.value)} />
+            <Field label="Série" required maxLength={30} placeholder="Ex.: 5º ano" value={grade} onChange={e => setGrade(e.target.value)} />
+            <Field label="Escola"><select required className="student-school-select" value={school} onChange={e => setSchool(e.target.value)}>
+              <option value="" disabled>Selecione sua escola</option>
+              {registration.schools.map(item => <option key={item.id} value={item.id}>{item.name}{item.city ? ` · ${item.city}` : ""}{item.state ? `/${item.state}` : ""}</option>)}
+              <option value="other">Outro</option>
+            </select></Field>
+            <Field label="Código do livro" {...codeOptions} value={code} onChange={e => setCode(e.target.value)} />
+          </> : !token && <Field label="E-mail" type="email" autoComplete="email" required maxLength={254} value={email} onChange={e => setEmail(e.target.value)} />}
+          {message && <Text role="status" color="green.800">{message}</Text>}
+          {error && <Text role="alert" color="red.700">{error}</Text>}
+          <Button type="submit" colorPalette="purple" loading={loading}>{registration ? "Concluir cadastro" : token ? "Continuar" : "Enviar link de acesso"}</Button>
+        </Stack>
+      </Box>
+      {registration || token
+        ? <Button variant="ghost" disabled={loading} onClick={() => { setRegistration(null); setToken(""); setError(""); }} alignSelf="start">Voltar ao e-mail</Button>
+        : <>
+          <Text fontSize="sm" bg="purple.50" p="4" borderRadius="lg"><strong>Comprou outro livro?</strong> Use o mesmo e-mail. No painel, escolha <strong>Adicionar um novo livro</strong> para manter seus livros e seu histórico juntos.</Text>
+          <Button asChild variant="ghost" alignSelf="start"><a href="/#login">Acesso de professores e administração</a></Button>
+        </>}
     </Stack>
   </Flex>;
 }

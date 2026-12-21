@@ -3,12 +3,13 @@ import hashlib
 import re
 import secrets
 
+from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.utils import timezone
 from django.utils.cache import add_never_cache_headers
 from rest_framework import permissions, serializers
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.response import Response
 from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.views import APIView
@@ -112,6 +113,8 @@ class PublicPortalView(PortalView):
 
 class StudentCodeLoginView(PublicPortalView):
     def post(self, request):
+        if getattr(settings, 'STUDENT_EMAIL_LOGIN_ENABLED', False):
+            raise NotFound()
         form = CodeInput(data=request.data)
         form.is_valid(raise_exception=True)
         credential = get_code(form.validated_data['code'])
@@ -129,6 +132,8 @@ class StudentCodeLoginView(PublicPortalView):
 class StudentCodeActivateView(PublicPortalView):
     @transaction.atomic
     def post(self, request):
+        if getattr(settings, 'STUDENT_EMAIL_LOGIN_ENABLED', False):
+            raise NotFound()
         form = ActivationInput(data=request.data)
         form.is_valid(raise_exception=True)
         values = form.validated_data

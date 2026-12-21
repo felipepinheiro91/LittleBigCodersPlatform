@@ -76,7 +76,7 @@ export function createApi({ storage = window.sessionStorage, fetcher = fetch, on
   async function studentCode(path, body) {
     const { response, data } = await send(path, { method: "POST", body });
     if (!response.ok) throw new Error(describeError(data));
-    if (data.activation_required) return data;
+    if (data?.activation_required || response.status === 202) return data;
     if (!data.access || !data.refresh) throw new Error("Não foi possível iniciar a sessão.");
     logout();
     save(data);

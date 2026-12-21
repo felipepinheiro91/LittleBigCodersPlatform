@@ -19,3 +19,13 @@ urlpatterns += [
     path('aluno/ativar/', StudentCodeActivateView.as_view(), name='student-code-activate'),
     path('aluno/livros/', StudentAddBookView.as_view(), name='student-add-book'),
 ]
+
+from .student_email import (StudentEmailConfirmView, StudentEmailRegisterView,
+                            StudentEmailRequestView, StudentPortalModeView)
+
+urlpatterns += [
+    path('aluno/modo/', StudentPortalModeView.as_view()),
+    path('aluno/email/enviar/', StudentEmailRequestView.as_view()),
+    path('aluno/email/confirmar/', StudentEmailConfirmView.as_view()),
+    path('aluno/email/cadastrar/', StudentEmailRegisterView.as_view()),
+]

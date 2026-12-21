@@ -107,3 +107,13 @@ class PrintedBookCode(models.Model):
             models.CheckConstraint(condition=models.Q(valid_until__gte=models.F('valid_from')),
                                    name='printed_code_valid_dates'),
         ]
+
+
+class StudentEmailChallenge(models.Model):
+    """Ephemeral proof of mailbox possession for the student portal."""
+
+    email = models.EmailField(unique=True)
+    digest = models.CharField(max_length=64, null=True, unique=True, editable=False)
+    purpose = models.CharField(max_length=12, choices=[('login', 'Login'), ('register', 'Cadastro')])
+    expires_at = models.DateTimeField()
+    last_sent_at = models.DateTimeField(null=True)
