@@ -26,12 +26,12 @@ class StudentEmailTests(APITestCase):
         return self.client.post(f'/api/aluno/email/{operation}/', values, format='json')
 
     def email_token(self, email=None):
-        result = self.post('enviar', email=email or self.email)
+        result = self.post('enviar', email=email or self.email, code=self.code)
         self.assertEqual(result.status_code, 202, result.data)
         return parse_qs(urlsplit(mail.outbox[-1].body.splitlines()[0].split()[-1]).fragment)['confirmar'][0]
 
     def data(self, ticket, code=None):
-        return dict(token=ticket, code=code or self.code, name='Aluno Fictício', grade='5º ano', school_id=None)
+        return dict(token=ticket, name='Aluno Fictício', grade='5º ano', school_id=None)
 
     def test_new_verified_email_creates_student_with_book_once(self):
         raw = self.email_token('ALUNO@EXAMPLE.TEST')
@@ -60,12 +60,13 @@ class StudentEmailTests(APITestCase):
         self.assertNotIn('activation_required', response.data)
         self.client.credentials(HTTP_AUTHORIZATION='Bearer ' + response.data['access'])
         self.assertEqual(self.client.get('/api/me/').data['id'], user.pk)
-        self.assertEqual(self.client.post('/api/aluno/livros/', {'code': self.code}, format='json').status_code, 201)
+        self.assertEqual(student.book_accesses.get().book, self.book)
+        self.assertEqual(self.client.post('/api/aluno/livros/', {'code': self.code}, format='json').status_code, 200)
         self.assertEqual(student.book_accesses.count(), 1)
 
     def test_code_only_account_can_migrate_by_confirming_email_and_previous_code(self):
         with override_settings(STUDENT_EMAIL_LOGIN_ENABLED=False):
-            details = self.data('not-used')
+            details = self.data('not-used') | {'code': self.code}
             del details['token']
             self.assertEqual(self.client.post('/api/aluno/ativar/', details, format='json').status_code, 200)
         original = User.objects.get(role='student')
@@ -80,10 +81,25 @@ class StudentEmailTests(APITestCase):
         User.objects.create_user(username='teacher', login='teacher', role='teacher',
                                  is_staff=True, email=self.email, name='Docente')
         raw = self.email_token()
-        self.assertEqual(self.post('enviar', email=self.email).status_code, 202)
+        self.assertEqual(self.post('enviar', email=self.email, code=self.code).status_code, 202)
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(self.post('confirmar', token=raw).status_code, 400)
         raw = self.email_token('fresh@example.test')
         StudentEmailChallenge.objects.filter(email='fresh@example.test').update(expires_at=timezone.now())
         self.assertEqual(self.post('confirmar', token=raw).status_code, 400)
         self.assertEqual(self.client.post('/api/aluno/entrar/', {'code': self.code}, format='json').status_code, 404)
+
+    def test_code_is_checked_before_email_and_never_transferred_to_wrong_account(self):
+        checked = self.post('codigo', code=self.code)
+        self.assertEqual(checked.status_code, 200)
+        self.assertEqual(self.post('enviar', email=self.email, code='invalid').status_code, 400)
+        self.assertEqual(len(mail.outbox), 0)
+        # A valid mailbox link alone does not let another student use a claimed code.
+        first = self.post('confirmar', token=self.email_token())
+        self.assertEqual(self.post('cadastrar', **self.data(first.data['registration_token'])).status_code, 200)
+        other = User.objects.create_user(username='other', name='Outro', login='outro',
+                                         role='student', email='outro@example.test')
+        Student.objects.create(user=other, is_individual_customer=True)
+        denied = self.post('confirmar', token=self.email_token('outro@example.test'))
+        self.assertEqual(denied.status_code, 400)
+        self.assertFalse(other.student_profile.book_accesses.exists())

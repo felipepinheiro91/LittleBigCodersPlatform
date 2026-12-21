@@ -117,3 +117,4 @@ class StudentEmailChallenge(models.Model):
     purpose = models.CharField(max_length=12, choices=[('login', 'Login'), ('register', 'Cadastro')])
     expires_at = models.DateTimeField()
     last_sent_at = models.DateTimeField(null=True)
+    book_code = models.ForeignKey(PrintedBookCode, null=True, on_delete=models.SET_NULL, editable=False)

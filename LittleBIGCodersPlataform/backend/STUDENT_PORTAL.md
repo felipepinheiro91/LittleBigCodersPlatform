@@ -38,10 +38,11 @@ os registros dos códigos emitidos).
 
 ## Entrada por e-mail (sem senha)
 
-Com o modo de e-mail ativo, `/aluno` pede só o e-mail. O link de 15 minutos
-confirma a posse da caixa de entrada. Um aluno já cadastrado vai direto ao seu
-painel; no primeiro acesso, vem o formulário e o código do primeiro livro.
-O painel continua sendo o lugar para adicionar outros livros. Não se mesclam
+Com o modo de e-mail ativo, `/aluno` começa pelo código do livro e depois pede
+só o e-mail. O link de 15 minutos confirma a posse da caixa de entrada. Um
+aluno já cadastrado vai ao painel, vinculando um código inédito à conta. No
+primeiro acesso, conclui o formulário sem repetir o código. O painel também
+permite adicionar outros livros. Não se mesclam
 duas contas existentes. Alunos do piloto que entravam só por código podem
 associar um e-mail confirmado usando o código anterior no primeiro cadastro,
 sem perder o histórico.

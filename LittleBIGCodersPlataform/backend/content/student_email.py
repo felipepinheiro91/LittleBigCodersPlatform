@@ -12,8 +12,8 @@ from rest_framework.response import Response
 
 from accounts.models import School, Student, User
 
-from .models import StudentEmailChallenge
-from .student_portal import (ActivationInput, PublicPortalView, can_use_student_account,
+from .models import PrintedBookCode, StudentEmailChallenge
+from .student_portal import (CodeInput, PublicPortalView, can_use_student_account,
                              claim, get_code, require_claimable, session)
 
 
@@ -35,7 +35,7 @@ def issue_token(challenge, purpose, now, minutes):
     challenge.purpose = purpose
     challenge.digest = digest(raw)
     challenge.expires_at = now + timedelta(minutes=minutes)
-    challenge.save(update_fields=['purpose', 'digest', 'expires_at', 'last_sent_at'])
+    challenge.save(update_fields=['purpose', 'digest', 'expires_at', 'last_sent_at', 'book_code'])
     return raw
 
 
@@ -57,7 +57,7 @@ def users_for(email):
     return list(User.objects.filter(email__iexact=email).order_by('id')[:2])
 
 
-class EmailInput(serializers.Serializer):
+class EmailInput(CodeInput):
     email = serializers.EmailField(max_length=254)
 
     def validate_email(self, value):
@@ -68,8 +68,35 @@ class TokenInput(serializers.Serializer):
     token = serializers.CharField(max_length=96)
 
 
-class EmailRegistrationInput(ActivationInput, TokenInput):
-    pass
+class EmailRegistrationInput(TokenInput):
+    name = serializers.CharField(max_length=255)
+    grade = serializers.CharField(max_length=30)
+    school_id = serializers.IntegerField(min_value=1, allow_null=True)
+
+
+def validate_book_code(credential):
+    if credential.claimed_at:
+        if not credential.access_id or not credential.access.active:
+            raise ValidationError({'detail': 'Código indisponível.'})
+    else:
+        require_claimable(credential)
+    return credential
+
+
+def challenge_code(challenge):
+    credential = PrintedBookCode.objects.select_for_update().filter(pk=challenge.book_code_id, active=True).first()
+    if not credential:
+        raise ValidationError({'detail': 'Código indisponível.'})
+    return validate_book_code(credential)
+
+
+class StudentEmailCheckCodeView(PublicPortalView):
+    def post(self, request):
+        require_email_mode()
+        form = CodeInput(data=request.data)
+        form.is_valid(raise_exception=True)
+        validate_book_code(get_code(form.validated_data['code']))
+        return Response({'next': 'email'})
 
 
 class StudentPortalModeView(PublicPortalView):
@@ -85,6 +112,7 @@ class StudentEmailRequestView(PublicPortalView):
         form = EmailInput(data=request.data)
         form.is_valid(raise_exception=True)
         email = form.validated_data['email']
+        credential = validate_book_code(get_code(form.validated_data['code']))
         now = timezone.now()
         response = {'detail': 'Confira seu e-mail para continuar. Se não achar o link, veja a caixa de spam.'}
         with transaction.atomic():
@@ -94,6 +122,7 @@ class StudentEmailRequestView(PublicPortalView):
             if challenge.last_sent_at and now < challenge.last_sent_at + timedelta(seconds=90):
                 return Response(response, status=202)
             challenge.last_sent_at = now
+            challenge.book_code = credential
             raw = issue_token(challenge, 'login', now, 15)
         try:
             link = f'{settings.STUDENT_PORTAL_URL.rstrip("/")}#confirmar={raw}'
@@ -122,11 +151,17 @@ class StudentEmailConfirmView(PublicPortalView):
         form = TokenInput(data=request.data)
         form.is_valid(raise_exception=True)
         challenge = validate_token(form.validated_data['token'], 'login')
+        credential = challenge_code(challenge)
         matches = users_for(challenge.email)
         if matches:
             clear_token(challenge)
             if len(matches) != 1 or not can_use_student_account(matches[0]) or not hasattr(matches[0], 'student_profile'):
                 return Response({'detail': 'Esse e-mail não está disponível no portal do aluno. Procure o suporte da plataforma.'}, status=400)
+            student = matches[0].student_profile
+            if credential.claimed_at and credential.access.student_id != student.pk:
+                return Response({'detail': 'Esse código já está vinculado a outra conta.'}, status=400)
+            if not credential.claimed_at:
+                claim(credential, student)
             return session(matches[0])
         ticket = issue_token(challenge, 'register', timezone.now(), 20)
         schools = School.objects.exclude(name__iexact='avulso').order_by('name', 'id').values('id', 'name', 'city', 'state')
@@ -143,7 +178,7 @@ class StudentEmailRegisterView(PublicPortalView):
         challenge = validate_token(values['token'], 'register')
         if users_for(challenge.email):
             raise ValidationError({'detail': 'Já existe uma conta para este e-mail. Peça um novo link para entrar.'})
-        credential = get_code(values['code'], locked=True)
+        credential = challenge_code(challenge)
         if credential.claimed_at:
             # Migrate a code-only account, preserving its original student data.
             # Never transfer a book or merge accounts based on an unverified email.

@@ -103,6 +103,7 @@ function EmailPortal({ api, onLogin, initialToken }) {
   const [token, setToken] = useState(initialToken ?? "");
   const [registration, setRegistration] = useState(null);
   const [code, setCode] = useState("");
+  const [showEmail, setShowEmail] = useState(false);
   const [name, setName] = useState("");
   const [grade, setGrade] = useState("");
   const [school, setSchool] = useState("");
@@ -117,7 +118,7 @@ function EmailPortal({ api, onLogin, initialToken }) {
     try {
       if (registration) {
         const result = await api.studentCode("aluno/email/cadastrar/", {
-          token: registration.registration_token, code, name: name.trim(),
+          token: registration.registration_token, name: name.trim(),
           grade: grade.trim(), school_id: school === "other" ? null : Number(school),
         });
         onLogin(result.profile);
@@ -125,8 +126,11 @@ function EmailPortal({ api, onLogin, initialToken }) {
         const result = await api.studentCode("aluno/email/confirmar/", { token });
         if (result.activation_required) { setToken(""); setRegistration(result); }
         else onLogin(result.profile);
+      } else if (!showEmail) {
+        await api.request("aluno/email/codigo/", { method: "POST", body: { code } });
+        setShowEmail(true);
       } else {
-        const result = await api.studentCode("aluno/email/enviar/", { email: email.trim() });
+        const result = await api.studentCode("aluno/email/enviar/", { email: email.trim(), code });
         setMessage(result.detail);
       }
     } catch (reason) {
@@ -136,12 +140,12 @@ function EmailPortal({ api, onLogin, initialToken }) {
     }
   }
 
-  const title = registration ? "Seu primeiro acesso" : token ? "Confirme sua entrada" : "Portal do aluno";
+  const title = registration ? "Seu primeiro acesso" : token ? "Confirme sua entrada" : showEmail ? "Informe seu e-mail" : "Portal do aluno";
   return <Flex minH="100vh" className="login-page" align="center" justify="center" p="5">
     <Stack as="main" w="full" maxW="540px" bg="white" borderRadius="28px" p={{ base: "6", md: "10" }} gap="5" boxShadow="0 28px 80px #33208025">
       <Box className="login-brand"><img src="/landing/logo.webp" alt="Little BIG Coders" /></Box>
       <Heading as="h1" size="2xl">{title}</Heading>
-      <Text color="gray.700">{registration ? "Preencha seus dados e informe o código do livro." : token ? "Continue para entrar ou completar seu cadastro." : "Informe seu e-mail para receber um link de acesso. Não precisa de senha."}</Text>
+      <Text color="gray.700">{registration ? "Preencha seus dados para concluir o cadastro." : token ? "Continue para entrar ou completar seu cadastro." : showEmail ? "Enviaremos um link para você confirmar o e-mail e entrar sem senha." : "Informe o código impresso no seu livro para continuar."}</Text>
       <Box as="form" onSubmit={submit}>
         <Stack gap="4">
           {registration ? <>
@@ -152,17 +156,19 @@ function EmailPortal({ api, onLogin, initialToken }) {
               {registration.schools.map(item => <option key={item.id} value={item.id}>{item.name}{item.city ? ` · ${item.city}` : ""}{item.state ? `/${item.state}` : ""}</option>)}
               <option value="other">Outro</option>
             </select></Field>
-            <Field label="Código do livro" {...codeOptions} value={code} onChange={e => setCode(e.target.value)} />
-          </> : !token && <Field label="E-mail" type="email" autoComplete="email" required maxLength={254} value={email} onChange={e => setEmail(e.target.value)} />}
+          </> : !token && (showEmail
+            ? <Field label="E-mail" type="email" autoComplete="email" required maxLength={254} value={email} onChange={e => setEmail(e.target.value)} />
+            : <Field label="Código do livro" {...codeOptions} value={code} onChange={e => setCode(e.target.value)} />)}
           {message && <Text role="status" color="green.800">{message}</Text>}
           {error && <Text role="alert" color="red.700">{error}</Text>}
-          <Button type="submit" colorPalette="purple" loading={loading}>{registration ? "Concluir cadastro" : token ? "Continuar" : "Enviar link de acesso"}</Button>
+          <Button type="submit" colorPalette="purple" loading={loading}>{registration ? "Concluir cadastro" : token ? "Continuar" : showEmail ? "Enviar link de acesso" : "Continuar"}</Button>
         </Stack>
       </Box>
       {registration || token
-        ? <Button variant="ghost" disabled={loading} onClick={() => { setRegistration(null); setToken(""); setError(""); }} alignSelf="start">Voltar ao e-mail</Button>
+        ? <Button variant="ghost" disabled={loading} onClick={() => { setRegistration(null); setToken(""); setCode(""); setShowEmail(false); setError(""); }} alignSelf="start">Voltar ao início</Button>
         : <>
-          <Text fontSize="sm" bg="purple.50" p="4" borderRadius="lg"><strong>Comprou outro livro?</strong> Use o mesmo e-mail. No painel, escolha <strong>Adicionar um novo livro</strong> para manter seus livros e seu histórico juntos.</Text>
+          {showEmail && <Button variant="ghost" disabled={loading} onClick={() => { setShowEmail(false); setMessage(""); setError(""); }} alignSelf="start">Voltar ao código</Button>}
+          <Text fontSize="sm" bg="purple.50" p="4" borderRadius="lg"><strong>Comprou outro livro?</strong> Informe o código novo e use o mesmo e-mail para manter seus livros e seu histórico juntos.</Text>
           <Button asChild variant="ghost" alignSelf="start"><a href="/#login">Acesso de professores e administração</a></Button>
         </>}
     </Stack>
